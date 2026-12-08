@@ -4,20 +4,40 @@
   "buildCommand": null,
   "outputDirectory": "public",
   "functions": {
-    "api/pdf.js": { "maxDuration": 30, "memory": 1024 },
-    "api/sync.js": { "maxDuration": 30 }
+    "api/pdf.js": {
+      "maxDuration": 120,
+      "memory": 1024,
+      "includeFiles": "api/_lib/assets/**"
+    },
+    "api/render.js": {
+      "maxDuration": 120
+    },
+    "api/sync.js": {
+      "maxDuration": 30
+    }
   },
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "Content-Security-Policy", "value": "frame-ancestors 'self' https://terminaloneseattle.com https://*.terminaloneseattle.com" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self' https://terminaloneseattle.com https://*.terminaloneseattle.com"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
       ]
     },
     {
       "source": "/(.*)\\.js",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
     }
   ]
 }

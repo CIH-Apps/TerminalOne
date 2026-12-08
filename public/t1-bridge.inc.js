@@ -101,10 +101,25 @@
     return shots;
   }
 
+
+  // The view exactly as the person has framed it, rendered at full quality.
+  async function captureCurrent(width = 2048) {
+    const p = camera.position;
+    syncMirrorLights(); G.ceil.visible = p.y < H + .2; G.right.visible = MX(p.x) < XMAX + .2; G.front.visible = p.z < Z1 + .2;
+    if (envDirty) { envDirty = false; captureEnv(); }
+    renderHQ();
+    const src = renderer.domElement, h = Math.round(width * src.height / src.width);
+    const c2 = document.createElement('canvas'); c2.width = width; c2.height = h;
+    c2.getContext('2d').drawImage(src, 0, 0, width, h);
+    const blob = await new Promise((res) => c2.toBlob(res, 'image/jpeg', 0.9));
+    kick(6);
+    return blob;
+  }
+
   window.T1 = { schemaVersion: SCHEMA, plan: PLAN_ID, plans: Object.fromEntries(Object.entries(PLANS).map(([k, d]) => [k, d.name + ' · ' + d.size])),
                 cars: Object.fromEntries(Object.entries(CARS).map(([k, d]) => [k, d.name])),
                 walls: Object.fromEntries(Object.entries(RW).map(([k, d]) => [k, d.name])),
-                getBuild, applyBuild, capture, goView };
+                getBuild, applyBuild, capture, captureCurrent, goView };
 
   // a build parked before a plan-change reload
   let pending = null; try { pending = JSON.parse(sessionStorage.getItem('t1PendingBuild') || 'null'); sessionStorage.removeItem('t1PendingBuild'); } catch (e) {}

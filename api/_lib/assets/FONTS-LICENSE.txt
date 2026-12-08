@@ -1,0 +1,3 @@
+Cormorant Garamond (Christian Thalmann) and Montserrat (Julieta Ulanovsky) are licensed under the
+SIL Open Font License 1.1 (https://openfontlicense.org). Files here are Latin subsets of the originals.
+Terminal One logo files are the property of their owner and are used for Terminal One materials only.

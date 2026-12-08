@@ -57,7 +57,7 @@ if (user) sb.rpc('log_visit');
 
 // ───────── UI ─────────
 const css = `
-#t1acct{position:fixed;left:16px;top:104px;display:flex;gap:6px;z-index:4}
+#t1acct{position:fixed;left:16px;top:104px;display:flex;flex-wrap:wrap;gap:6px;z-index:4;max-width:calc(100vw - 32px)}
 #t1acct .card{position:static!important}
 #t1acct button{padding:10px 14px;color:var(--text);font:500 13px 'Space Grotesk',system-ui,sans-serif;cursor:pointer;border-radius:12px}
 #t1acct .gold{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -80,13 +80,21 @@ const css = `
 .t1b small{color:var(--mute);font:400 11px 'JetBrains Mono',monospace}
 .t1b .acts{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
 .t1b .acts button{padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font:500 12px 'Space Grotesk',sans-serif;cursor:pointer}
+#t1render{border-color:var(--acc)!important}
+.t1lbc{width:min(1100px,94vw)!important}
+#t1lbBody img{display:block;width:100%;max-height:68vh;object-fit:contain;border-radius:10px;background:#111}
+.t1wait{display:flex;flex-direction:column;align-items:center;gap:14px;padding:40px 10px;color:var(--mute);font-size:13px;text-align:center}
+.t1wait img{max-height:46vh;object-fit:contain;opacity:.55;filter:blur(1px)}
+.t1spin{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:t1s 1s linear infinite}
+@keyframes t1s{to{transform:rotate(360deg)}}
+.t1lbA{display:flex;gap:8px;align-items:center}.t1lbA .go,.t1lbA .ghost{width:auto;flex:1}
 #t1toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:80;padding:11px 16px;display:none;font-size:13px}
 #t1disc{display:block;margin-top:6px;font:400 9.5px/1.35 'Space Grotesk',sans-serif;color:var(--mute);max-width:260px}
 @media (max-width:760px){#t1acct{top:calc(56px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}#t1acct button{padding:8px 10px;font-size:12px}#t1disc{display:none}}
 `;
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
 document.body.insertAdjacentHTML('beforeend', `
-<div id="t1acct"><button class="card gold" id="t1save">Save build</button><button class="card" id="t1pdf">PDF</button><button class="card" id="t1mine">My builds</button></div>
+<div id="t1acct"><button class="card gold" id="t1save">Save build</button><button class="card" id="t1pdf">PDF</button><button class="card" id="t1mine">My builds</button><button class="card" id="t1render" title="Turn this exact view into a photoreal image">Render photo</button></div>
 <div class="t1m" id="t1auth" role="dialog" aria-modal="true" aria-labelledby="t1authH"><div class="card t1c">
   <button class="x" data-close aria-label="Close">×</button>
   <div id="t1s1">
@@ -124,6 +132,13 @@ document.body.insertAdjacentHTML('beforeend', `
   <p id="t1who"></p>
   <div id="t1rows"></div>
   <button class="ghost" id="t1out">Sign out</button>
+</div></div>
+<div class="t1m" id="t1lb" role="dialog" aria-modal="true" aria-labelledby="t1lbH"><div class="card t1c t1lbc">
+  <button class="x" data-close aria-label="Close">×</button>
+  <h2 id="t1lbH">Photoreal render</h2>
+  <div id="t1lbBody"></div>
+  <div class="t1lbA" id="t1lbA" style="display:none"><button class="go" id="t1lbDl">Download photo</button><button class="ghost" data-close>Back to my garage</button></div>
+  <div class="fine">Artist's concept created with AI from your 3D view. Finishes, furnishings, vehicles and artwork are illustrative.</div>
 </div></div>
 <div id="t1toast" class="card" role="status"></div>`);
 document.getElementById('brand')?.insertAdjacentHTML('beforeend', `<span id="t1disc">Renderings are artist's concepts. Owner build-outs subject to association rules and approvals.</span>`);
@@ -214,7 +229,7 @@ $('t1save').onclick = () => openSave();
 
 // ───────── PDF ─────────
 async function downloadPdf(id, name) {
-  toast('Preparing your PDF…', 15000);
+  toast('Preparing your spec book with photoreal images… about a minute.', 90000);
   const token = (await sb.auth.getSession()).data.session?.access_token;
   const r = await fetch(`/api/pdf?build=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) { toast('PDF failed. Please try again.'); return; }
@@ -230,6 +245,44 @@ $('t1pdf').onclick = () => {
     if (unchanged) return downloadPdf(currentBuild.id, currentBuild.name);
   }
   openSave((id) => downloadPdf(id, $('t1name').value.trim()));
+};
+
+// ───────── Render photo (Gemini) ─────────
+const toB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+let lastRender = null, rendering = false;
+async function renderPhoto() {
+  if (!user) return needSignIn(renderPhoto);
+  if (rendering) return open('t1lb');
+  if (!T1.captureCurrent) { toast('Rendering needs the updated 3D tool.'); return; }
+  rendering = true; lastRender = null; $('t1lbA').style.display = 'none';
+  const shot = await T1.captureCurrent(2048);
+  const preview = URL.createObjectURL(shot);
+  $('t1lbBody').innerHTML = '';
+  const w = document.createElement('div'); w.className = 't1wait';
+  w.innerHTML = '<img alt=""><div class="t1spin"></div><div>Developing your photo… this takes about 30–60 seconds.<br>You can keep exploring; we\'ll show it here when it\'s ready.</div>';
+  w.querySelector('img').src = preview; $('t1lbBody').appendChild(w); open('t1lb');
+  track('photo_render_start', { plan: T1.plan }, currentBuild?.id || null); flush();
+  try {
+    const token = (await sb.auth.getSession()).data.session?.access_token;
+    const r = await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ image: await toB64(shot), view: 'custom', build: currentBuild?.id || null }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) throw new Error(j.error || 'The photo render did not finish. Please try again.');
+    const img = new Image(); img.alt = 'Photoreal render of your garage';
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = j.url; });
+    lastRender = j.url; $('t1lbBody').innerHTML = ''; $('t1lbBody').appendChild(img); $('t1lbA').style.display = '';
+    open('t1lb');
+  } catch (e) {
+    $('t1lbBody').innerHTML = ''; const m = document.createElement('p'); m.textContent = e.message || String(e); $('t1lbBody').appendChild(m);
+  } finally { rendering = false; URL.revokeObjectURL(preview); }
+}
+$('t1render').onclick = renderPhoto;
+$('t1lbDl').onclick = async () => {
+  if (!lastRender) return;
+  const b = await fetch(lastRender).then((r) => r.blob()), a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = `Terminal One - ${(currentBuild?.name || 'Garage').replace(/[^\w .-]/g, '')} - photo.${b.type.includes('png') ? 'png' : 'jpg'}`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  track('photo_render_download', {}, currentBuild?.id || null);
 };
 
 // ───────── My builds ─────────
@@ -260,7 +313,8 @@ async function openList() {
     btn('PDF', () => downloadPdf(b.id, b.name));
     const del = btn('Delete', async () => {
       if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Confirm delete'; return; }
-      await sb.storage.from('build-shots').remove(b.shots || []);
+      const { data: fl } = await sb.storage.from('build-shots').list(`${user.id}/${b.id}`);
+      await sb.storage.from('build-shots').remove([...(b.shots || []), ...(fl || []).map((f) => `${user.id}/${b.id}/${f.name}`)]);
       await sb.from('builds').delete().eq('id', b.id);
       if (currentBuild?.id === b.id) setCurrent(null);
       el.remove();

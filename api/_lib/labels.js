@@ -56,7 +56,7 @@ export function selections(cfg = {}) {
   if (r.mezz !== false && cfg.mezzWood) rows.push(['Mezzanine floor', `${cfg.mezzWood} wood`]);
   rows.push(['Left wall', WALLS[cfg.walls?.left] || cfg.walls?.left || '-']);
   rows.push(['Right wall', WALLS[cfg.walls?.right] || cfg.walls?.right || '-']);
-  rows.push(['Parking layout', `${c.layout === 4 ? 4 : 2} cars`]);
+  rows.push(['Parking layout', c.layout === 4 ? 'Four-car layout' : 'Two-car layout']);
   if (cars.length) rows.push(['Vehicles shown', cars.join(', ')]);
   if (L.on) rows.push(['Car lift', `4-post, 8,000 lb, over bay ${(L.bay || 0) + 1}${L.under && CARS[L.under] ? ` · ${CARS[L.under]} beneath` : ''}`]);
   const extras = [r.furn && 'Lounge, bar & kitchenette', r.art && 'Feature artwork', r.fans && 'Ceiling fans', cfg.bike && 'Motorcycle display'].filter(Boolean);
