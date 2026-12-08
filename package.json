@@ -1,0 +1,15 @@
+{
+  "name": "terminal-one-garage-builder",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "vercel dev",
+    "test:pdf": "node scripts/test-pdf.js",
+    "check": "node --check api/pdf.js && node --check api/sync.js && node --check api/config.js && node --check public/t1-save.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "pdf-lib": "^1.17.1"
+  }
+}
