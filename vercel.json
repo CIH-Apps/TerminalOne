@@ -13,7 +13,7 @@
       "maxDuration": 120
     },
     "api/sync.js": {
-      "maxDuration": 30
+      "maxDuration": 60
     }
   },
   "headers": [
@@ -36,6 +36,15 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/(t1-save|t1-bridge\\.inc)\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=60, must-revalidate"
         }
       ]
     }

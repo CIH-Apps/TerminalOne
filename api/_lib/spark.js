@@ -26,6 +26,8 @@ function contactBody(p) {
   if (p.phone) b.phone = p.phone;
   if (process.env.SPARK_SOURCE_FIELD) b[process.env.SPARK_SOURCE_FIELD] = 'Garage Builder';   // e.g. a source / registration field
   if (process.env.SPARK_OPTIN_FIELD) b[process.env.SPARK_OPTIN_FIELD] = !!p.marketing_opt_in;
+  if (process.env.SPARK_TIER_FIELD && p.lead_tier) b[process.env.SPARK_TIER_FIELD] = p.lead_tier[0].toUpperCase() + p.lead_tier.slice(1);
+  if (process.env.SPARK_SCORE_FIELD && p.lead_score != null) b[process.env.SPARK_SCORE_FIELD] = p.lead_score;
   return b;
 }
 
@@ -49,5 +51,15 @@ export async function logInteraction(contactId, description) {
   const path = process.env.SPARK_INTERACTION_PATH;
   if (!path || !contactId) return false;
   await call('POST', path, { contact_id: Number(contactId) || contactId, interaction_type_id: process.env.SPARK_INTERACTION_TYPE_ID || undefined, description });
+  return true;
+}
+
+// Optional: a follow-up task for the sales team. Set SPARK_TASK_PATH (e.g. "/tasks") once Spark support
+// confirms the endpoint; otherwise the note is logged as an interaction (if enabled) and the email alert still goes out.
+export async function createTask(contactId, title, description) {
+  const path = process.env.SPARK_TASK_PATH;
+  if (!path || !contactId) return false;
+  const due = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  await call('POST', path, { contact_id: Number(contactId) || contactId, name: title, description, due_date: due });
   return true;
 }

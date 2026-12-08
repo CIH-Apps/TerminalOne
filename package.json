@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vercel dev",
     "test:pdf": "node scripts/test-pdf-lux.js",
-    "check": "node --check api/pdf.js && node --check api/render.js && node --check api/sync.js && node --check api/config.js && node --check public/t1-save.js"
+    "check": "node --check api/pdf.js && node --check api/render.js && node --check api/sync.js && node --check api/config.js && node --check public/t1-save.js && node --check api/_lib/brief.js"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
