@@ -58,6 +58,7 @@ if (user) sb.rpc('log_visit');
 // ───────── UI ─────────
 const css = `
 #t1acct{position:fixed;left:16px;top:104px;display:flex;gap:6px;z-index:4}
+#t1acct .card{position:static!important}
 #t1acct button{padding:10px 14px;color:var(--text);font:500 13px 'Space Grotesk',system-ui,sans-serif;cursor:pointer;border-radius:12px}
 #t1acct .gold{background:var(--acc);border-color:var(--acc);color:#fff}
 .t1m{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px}
@@ -67,7 +68,7 @@ const css = `
 .t1c label{display:block;font:500 11px 'JetBrains Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin:10px 0 4px}
 .t1c input[type=text],.t1c input[type=email],.t1c input[type=tel]{width:100%;box-sizing:border-box;padding:12px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--text);font:400 15px 'Space Grotesk',sans-serif}
 .t1c .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.t1c .chk{display:flex;gap:9px;align-items:flex-start;margin:12px 0;font-size:12px;line-height:1.45;color:var(--text)}
+.t1c label.chk{display:flex;gap:9px;align-items:flex-start;margin:12px 0;font:400 12px/1.45 'Space Grotesk',system-ui,sans-serif;letter-spacing:normal;text-transform:none;color:var(--text)}
 .t1c .go{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:var(--acc);color:#fff;font:600 14px 'Space Grotesk',sans-serif;cursor:pointer}
 .t1c .ghost{width:100%;margin-top:6px;padding:10px;border:0;background:transparent;color:var(--mute);font:500 13px 'Space Grotesk',sans-serif;cursor:pointer}
 .t1c .x{position:absolute;top:10px;right:12px;background:transparent;border:0;color:var(--text);font-size:24px;cursor:pointer}
