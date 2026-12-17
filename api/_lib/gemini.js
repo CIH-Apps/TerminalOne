@@ -4,16 +4,21 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-3-pro-image';
 
 export const PROMPT =
-  'Transform this 3D rendering into a photorealistic architectural photograph of a luxury private car garage, ' +
-  'shot by a professional real estate photographer for a luxury magazine. ' +
-  'STRICT RULES: keep the exact camera angle, framing, room proportions, ceiling height, and every object\'s size and position. ' +
-  'Keep the staircase, mezzanine, railings, walls, wall finishes, ceiling, lights, LED strips, doors, and floor exactly as shown. ' +
-  'Keep every vehicle: same make and model, same color, same position. ' +
-  'Do not add, remove, resize, or move any architectural element, window, door, or vehicle. ' +
-  'Tasteful lifestyle styling of existing furniture, bar and shelves is allowed (bottles, glassware, books, small decor), but no people. ' +
-  'Keep all text and logos in artwork and posters exactly as they are; do not invent or rewrite any text. ' +
-  'Improve realism only: physically accurate lighting and soft shadows, accurate reflections on polished concrete and car paint, ' +
-  'authentic material textures (concrete, wood, brushed metal, glass, leather), natural lens rendering and refined color grading.';
+  'Transform this 3D configurator viewport into a photorealistic architectural photograph of a luxury private car garage. ' +
+  'STRICT CONSTRAINTS: ' +
+  '1. REMOVE UI: Completely remove all on-screen interface overlays, buttons, text labels, interface logos, watermarks, menus and control panels, ' +
+  'seamlessly filling in the background geometry behind them. Keep any branding, artwork or posters that are part of the room itself exactly as shown, ' +
+  'and do not invent or rewrite any text. ' +
+  '2. GEOMETRY & OBJECT LOCK: Maintain the exact camera angle, perspective, framing, room dimensions, ceiling height, architectural layout, ' +
+  'lighting positions, and placement of all vehicles and furniture. Keep every vehicle the same make, model and color. ' +
+  'Do NOT add, remove, resize or reposition any cars, lifts, stairs, mezzanine, railings, doors, artwork or props. No people. ' +
+  '3. MATERIAL & LIGHTING UPGRADE: Replace flat 3D viewport shaders with the real-world physical version of each material shown, ' +
+  'keeping the colors and finishes the customer selected. For example: authentic textured poured concrete with subtle imperfections, ' +
+  'realistic matte black metal beams and slatted walls, glossy automotive clear-coat paint with accurate reflections, ' +
+  'and polished epoxy-sealed concrete flooring. ' +
+  '4. PHOTOGRAPHIC REALISM: Render with global illumination, natural bounce light, soft contact shadows beneath tires and structural posts, ' +
+  'and realistic light bloom from the linear LED fixtures. Shot on a full-frame architectural camera with a 24mm tilt-shift lens, ' +
+  'crisp focus, natural dynamic range.';
 
 // Find the first image in any of the response shapes the API has used.
 function pickImage(j) {
