@@ -67,9 +67,11 @@ if (user) sb.rpc('log_visit');
 
 // ───────── UI ─────────
 const css = `
-#t1acct{position:fixed;left:16px;top:104px;display:flex;flex-wrap:wrap;gap:6px;z-index:4;max-width:calc(100vw - 32px)}
+/* desktop: a compact row in the bottom-left dock, right of VIEWS / PLAN (clear of the floating "Add mezzanine" label) */
+#t1acct{position:fixed;left:226px;bottom:18px;top:auto;display:flex;flex-wrap:nowrap;gap:6px;z-index:10;max-width:calc(100vw - 240px)}
 #t1acct .card{position:static!important}
-#t1acct button{padding:10px 14px;color:var(--text);font:500 13px 'Space Grotesk',system-ui,sans-serif;cursor:pointer;border-radius:12px}
+#t1acct button{padding:8px 12px;color:var(--text);font:600 11.5px 'Space Grotesk',system-ui,sans-serif;letter-spacing:.03em;cursor:pointer;border-radius:10px;white-space:nowrap}
+html.t-open #t1acct,html.at-open #t1acct,html.g-open #t1acct,html.ps-open #t1acct{visibility:hidden}
 #t1acct .gold{background:var(--acc);border-color:var(--acc);color:#fff}
 .t1m{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px}
 .t1m.open{display:flex}
@@ -100,7 +102,8 @@ const css = `
 .t1lbA{display:flex;gap:8px;align-items:center}.t1lbA .go,.t1lbA .ghost{width:auto;flex:1}
 #t1toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:80;padding:11px 16px;display:none;font-size:13px}
 #t1disc{display:block;margin-top:6px;font:400 9.5px/1.35 'Space Grotesk',sans-serif;color:var(--mute);max-width:260px}
-@media (max-width:760px){#t1acct{top:calc(56px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}#t1acct button{padding:8px 10px;font-size:12px}#t1disc{display:none}}
+@media (max-width:760px){#t1acct{bottom:auto;top:calc(56px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));max-width:calc(100vw - 20px)}#t1acct button{padding:6px 9px;font-size:11px}#t1disc{display:none}
+  html.pnl-open #t1acct{visibility:hidden}}
 `;
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
 document.body.insertAdjacentHTML('beforeend', `
@@ -154,9 +157,17 @@ document.body.insertAdjacentHTML('beforeend', `
 document.getElementById('brand')?.insertAdjacentHTML('beforeend', `<span id="t1disc">Renderings are artist's concepts. Owner build-outs subject to association rules and approvals.</span>`);
 
 // keep the account buttons just under the logo card, whatever its height
-const placeAcct = () => { const b = document.getElementById('brand'), a = document.getElementById('t1acct');
-  if (b && a && getComputedStyle(b).display !== 'none') a.style.top = Math.round(b.getBoundingClientRect().bottom + 8) + 'px'; };
-placeAcct(); addEventListener('resize', placeAcct); setTimeout(placeAcct, 500);
+// desktop: sit just right of the PLAN dock (or VIEWS); phones: just under the logo card
+const placeAcct = () => { const a = document.getElementById('t1acct'); if (!a) return;
+  const vis = (el) => el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden';
+  if (innerWidth > 760) {
+    const dock = [document.getElementById('planBtn'), document.getElementById('viewsDock')].find(vis);
+    a.style.top = ''; a.style.left = dock ? Math.round(dock.getBoundingClientRect().right + 8) + 'px' : '';
+  } else {
+    const b = document.getElementById('brand'); a.style.left = '';
+    a.style.top = vis(b) ? Math.round(b.getBoundingClientRect().bottom + 6) + 'px' : '';
+  } };
+placeAcct(); addEventListener('resize', placeAcct); [500, 1500, 4000].forEach((t) => setTimeout(placeAcct, t));
 
 const $ = (id) => document.getElementById(id);
 const open = (id) => $(id).classList.add('open');
@@ -267,14 +278,19 @@ async function renderPhoto() {
   if (rendering) return open('t1lb');
   if (!T1.captureCurrent) { toast('Rendering needs the updated 3D tool.'); return; }
   rendering = true; lastRender = null; $('t1lbA').style.display = 'none';
-  const shot = await T1.captureCurrent(2048);
-  const preview = URL.createObjectURL(shot);
+  // show the window straight away; the full-quality capture below blocks the page for a moment
   $('t1lbBody').innerHTML = '';
   const w = document.createElement('div'); w.className = 't1wait';
-  w.innerHTML = '<img alt=""><div class="t1spin"></div><div>Developing your photo… this takes about 30–60 seconds.<br>You can keep exploring; we\'ll show it here when it\'s ready.</div>';
-  w.querySelector('img').src = preview; $('t1lbBody').appendChild(w); open('t1lb');
-  track('photo_render_start', { plan: T1.plan }, currentBuild?.id || null); flush();
+  w.innerHTML = '<img alt="" hidden><div class="t1spin"></div><div class="t1msg">Capturing your view…</div>';
+  $('t1lbBody').appendChild(w); open('t1lb');
+  let preview = null;
   try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+    const shot = await T1.captureCurrent(2048);
+    preview = URL.createObjectURL(shot);
+    const im = w.querySelector('img'); im.src = preview; im.hidden = false;
+    w.querySelector('.t1msg').innerHTML = 'Developing your photo… this takes about 30–60 seconds.<br>You can keep exploring; we\'ll show it here when it\'s ready.';
+    track('photo_render_start', { plan: T1.plan }, currentBuild?.id || null); flush();
     const token = (await sb.auth.getSession()).data.session?.access_token;
     const r = await fetch('/api/render', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ image: await toB64(shot), view: 'custom', build: currentBuild?.id || null }) });
@@ -286,7 +302,7 @@ async function renderPhoto() {
     open('t1lb');
   } catch (e) {
     $('t1lbBody').innerHTML = ''; const m = document.createElement('p'); m.textContent = e.message || String(e); $('t1lbBody').appendChild(m);
-  } finally { rendering = false; URL.revokeObjectURL(preview); }
+  } finally { rendering = false; if (preview) setTimeout(() => URL.revokeObjectURL(preview), 1000); }
 }
 $('t1render').onclick = renderPhoto;
 $('t1lbDl').onclick = async () => {
