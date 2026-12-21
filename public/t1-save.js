@@ -183,7 +183,7 @@ const busy = (btn, on, label) => { btn.disabled = on; if (label) btn.textContent
 // ───────── sign-in ─────────
 let pendingAction = null;
 function needSignIn(action, why) { pendingAction = action;
-  $('t1authH').textContent = why === 'plan' ? 'Get your garage plan' : 'Save your garage';
+  $('t1authH').textContent = why === 'plan' ? 'Get your garage plan' : why === 'account' ? 'Create your account' : 'Save your garage';
   $('t1s1').style.display = ''; $('t1s2').style.display = 'none'; open('t1auth'); setTimeout(() => $('t1fn').focus(), 50); }
 $('t1send').onclick = async () => {
   const email = $('t1em').value.trim(); $('t1e1').textContent = '';
@@ -361,4 +361,12 @@ addEventListener('click', (e) => {
   e.preventDefault(); e.stopImmediatePropagation();
   track('plan_cta', { plan: T1.plan }); $('t1pdf').onclick();
 }, true);
-window.T1Save = { pdf: () => $('t1pdf').onclick(), save: () => openSave(), builds: () => openList(), render: () => renderPhoto() };
+// the welcome tour's "Create account" card: prefill the email, then ask for name / consent and send the code
+function account(email) {
+  if (user) { toast(`You're signed in as ${user.email}.`); return; }
+  needSignIn(null, 'account');
+  if (email) $('t1em').value = email;
+  track('account_cta', { source: 'tour' });
+}
+window.T1Save = { pdf: () => $('t1pdf').onclick(), save: () => openSave(), builds: () => openList(), render: () => renderPhoto(), account };
+dispatchEvent(new Event('t1:save-ready'));

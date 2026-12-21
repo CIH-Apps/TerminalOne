@@ -190,8 +190,10 @@ html.t-open #brand,html.t-open #topbar,html.t-open #views,html.t-open #hint,html
 .ta-b{display:flex;gap:12px;align-items:flex-start}.ta-b svg{flex:none;margin-top:1px}.ta-b b{display:block;font:600 14px Inter,sans-serif}.ta-b small{display:block;font-size:12px;line-height:1.4;color:rgba(244,242,236,.66)}
 #taForm{display:flex;flex-direction:column;gap:8px;margin:0}
 #taForm label{display:flex;flex-direction:column;gap:6px;font:500 11px Inter,sans-serif;color:rgba(244,242,236,.7)}
-#taForm .ta-in{display:flex;align-items:center;height:42px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:#0c0c0e;color:rgba(244,242,236,.4);padding:0 12px;font:400 14px Inter,sans-serif;box-sizing:border-box}
-.ta-btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:10px;background:#d4b36e;color:#141210;font:600 14px Inter,sans-serif}
+#taForm .ta-in{display:flex;align-items:center;width:100%;height:42px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:#0c0c0e;color:#f4f2ec;padding:0 12px;font:400 14px Inter,sans-serif;box-sizing:border-box;outline:none}
+#taForm .ta-in::placeholder{color:rgba(244,242,236,.4)}#taForm .ta-in:focus{border-color:#d4b36e}
+.ta-btn{display:flex;align-items:center;justify-content:center;width:100%;height:44px;border:0;border-radius:10px;background:#d4b36e;color:#141210;font:600 14px Inter,sans-serif;cursor:pointer}
+.ta-btn:hover{background:#e0c27f}#taErr{min-height:0;color:#f0a58f;font:12px Inter,sans-serif}
 @media (max-height:700px){.tc-media{flex-basis:54%}.tc-h{font-size:27px}.tc-acct{gap:9px;padding:14px}.ta-b small{display:none}}
 /* desktop / tablet landscape */
 @media (min-width:900px) and (min-height:560px){
@@ -833,8 +835,14 @@ window.T1_BACKEND_UNUSED={
   var acct=document.getElementById('tcAcct');
   acct.innerHTML='<div class="t-eye ta-eye">Terminal One account</div>'+ben('save','Save your build','Pick up right where you left off, on any device.')+
     ben('img','High-resolution renders','Gallery-quality images of your finished space.')+ben('pdf','PDF spec sheet','Every finish, light and car in one document.')+
-    '<div id="taForm"><label>Email<span class="ta-in">you@example.com</span></label><span class="ta-btn">Create account</span></div>';
-  acct.setAttribute('aria-hidden','true');acct.setAttribute('inert','');   // preview of the coming account feature: shown, not usable
+    '<form id="taForm" novalidate><label>Email<input class="ta-in" id="taEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label><button class="ta-btn" type="submit">Create account</button><small id="taErr" role="alert"></small></form>';
+  // live: hands the email to the account sign-in (t1-save.js), which asks for name / consent and emails a code
+  document.getElementById('taForm').addEventListener('submit',function(e){e.preventDefault();
+    var em=document.getElementById('taEmail').value.trim(),er=document.getElementById('taErr');
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){er.textContent='Enter a valid email.';return;}
+    er.textContent='';done();
+    var go=function(){window.T1Save.account(em);};
+    if(window.T1Save)setTimeout(go,480);else addEventListener('t1:save-ready',function(){setTimeout(go,100);},{once:true});});
   function render(){var c=C[i],im=document.getElementById('tcImg');
     im.src=c.img;im.alt=c.alt||'';im.setAttribute('aria-hidden',c.acct?'true':'false');cards.classList.toggle('acct',!!c.acct);acct.hidden=!c.acct;
     document.getElementById('tcNum').textContent=(i+1)+' / '+C.length;
@@ -861,7 +869,7 @@ window.T1_BACKEND_UNUSED={
     else if(t==='tour'){showCards('plan');}                                  // highlights first, then the unit picker
     else if(t==='done'){done();}});
   document.getElementById('tcNext').addEventListener('click',next);
-  tour.addEventListener('keydown',function(e){if(cards.hidden)return;    if(e.key==='ArrowRight')next();else if(e.key==='ArrowLeft')prev();else if(e.key==='Escape')done();});
+  tour.addEventListener('keydown',function(e){if(cards.hidden||e.target.closest('input,textarea'))return;    if(e.key==='ArrowRight')next();else if(e.key==='ArrowLeft')prev();else if(e.key==='Escape')done();});
   // swipe between cards on touch screens
   var sx=null;cards.addEventListener('touchstart',function(e){sx=e.touches[0].clientX;},{passive:true});
   cards.addEventListener('touchend',function(e){if(sx===null)return;var dx=e.changedTouches[0].clientX-sx;sx=null;
