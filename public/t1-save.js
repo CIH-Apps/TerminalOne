@@ -1,4 +1,13 @@
 // Terminal One Garage Builder — save layer
+
+// UUID v4. crypto.randomUUID only exists on https pages in newer browsers; fall back to getRandomValues.
+function newId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 // Sign-in (email + code), Save build, My builds, PDF, and activity tracking.
 // Loaded by index.html after the 3D tool:  <script type="module" src="./t1-save.js"></script>
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -47,7 +56,8 @@ function diffSoon() { clearTimeout(diffT); diffT = setTimeout(() => {
     if (last[k] !== now[k] && !IGNORE.test(k) && n++ < 20) track('option_change', { path: k, from: last[k] ?? null, to: now[k] ?? null });
   }
   last = now; }, 800); }
-['click', 'input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.closest?.('#carsP,#mat,#ctrl,#pick,canvas')) diffSoon(); }, true));
+// any control in the tool (cars, finishes, lifts, artwork tray…), but not our own dialogs or the welcome/plan screens
+['click', 'input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target.closest && !e.target.closest('.t1m,#t1acct,#gate,#tour,#planStart,#planCta')) diffSoon(); }, true));
 document.getElementById('views')?.addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) track('view_change', { view: v }); });
 
 const prevPlan = ss.get('t1-last-plan'); ss.set('t1-last-plan', T1.plan);
@@ -94,7 +104,7 @@ const css = `
 `;
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
 document.body.insertAdjacentHTML('beforeend', `
-<div id="t1acct"><button class="card gold" id="t1save">Save build</button><button class="card" id="t1pdf">PDF</button><button class="card" id="t1mine">My builds</button><button class="card" id="t1render" title="Turn this exact view into a photoreal image">Render photo</button></div>
+<div id="t1acct"><button class="card gold" id="t1save">Save build</button><button class="card" id="t1pdf" hidden>PDF</button><button class="card" id="t1mine">My builds</button><button class="card" id="t1render" title="Turn this exact view into a photoreal image">Render photo</button></div>
 <div class="t1m" id="t1auth" role="dialog" aria-modal="true" aria-labelledby="t1authH"><div class="card t1c">
   <button class="x" data-close aria-label="Close">×</button>
   <div id="t1s1">
@@ -160,7 +170,9 @@ const busy = (btn, on, label) => { btn.disabled = on; if (label) btn.textContent
 
 // ───────── sign-in ─────────
 let pendingAction = null;
-function needSignIn(action) { pendingAction = action; $('t1s1').style.display = ''; $('t1s2').style.display = 'none'; open('t1auth'); setTimeout(() => $('t1fn').focus(), 50); }
+function needSignIn(action, why) { pendingAction = action;
+  $('t1authH').textContent = why === 'plan' ? 'Get your garage plan' : 'Save your garage';
+  $('t1s1').style.display = ''; $('t1s2').style.display = 'none'; open('t1auth'); setTimeout(() => $('t1fn').focus(), 50); }
 $('t1send').onclick = async () => {
   const email = $('t1em').value.trim(); $('t1e1').textContent = '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('t1e1').textContent = 'Enter a valid email.'; return; }
@@ -206,7 +218,7 @@ function openSave(then) {
 async function doSave(asNew, then) {
   const btn = $('t1dosave'); $('t1e3').textContent = ''; busy(btn, true, 'Saving…');
   try {
-    const id = !asNew && currentBuild ? currentBuild.id : crypto.randomUUID();
+    const id = !asNew && currentBuild ? currentBuild.id : newId();
     const name = $('t1name').value.trim() || `${planName()} build`;
     const config = T1.getBuild();
     const shots = await T1.capture();
@@ -239,7 +251,7 @@ async function downloadPdf(id, name) {
   toast('PDF downloaded.');
 }
 $('t1pdf').onclick = () => {
-  if (!user) return needSignIn(() => $('t1pdf').onclick());
+  if (!user) return needSignIn(() => $('t1pdf').onclick(), 'plan');
   if (currentBuild) {
     const now = flat(T1.getBuild()), unchanged = JSON.stringify(now) === ss.get('t1-current-snap');
     if (unchanged) return downloadPdf(currentBuild.id, currentBuild.name);
@@ -324,3 +336,12 @@ async function openList() {
 }
 $('t1mine').onclick = openList;
 $('t1out').onclick = async () => { await flush(); await sb.auth.signOut(); user = null; setCurrent(null); close('t1list'); toast('Signed out.'); };
+
+// ───────── the 3D tool's "Get my garage plan" button → sign in, save, luxury PDF ─────────
+// Runs before the tool's own handler (window, capture phase) and stops it, so its old name/email form never opens.
+addEventListener('click', (e) => {
+  if (!e.target.closest?.('#planCta')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  track('plan_cta', { plan: T1.plan }); $('t1pdf').onclick();
+}, true);
+window.T1Save = { pdf: () => $('t1pdf').onclick(), save: () => openSave(), builds: () => openList(), render: () => renderPhoto() };

@@ -142,16 +142,18 @@ export async function buildPdf({ build, profile, images = {}, photoreal = {} }) 
   const leftW = 268, gap = 30, rx = M + leftW + gap, rw = CW - leftW - gap;
   const topY = y;
   text(p2, 'Your Selections', M, y, { f: F.light, size: 26 }); y -= 22;
+  // rows run down the left column; anything that doesn't fit continues under the floor plan
+  const ph = Math.min(topY - 24 - 92, rows.length > 9 ? Math.max(150, 300 - (rows.length - 9) * 52) : 300);
+  let cx = M, cw = leftW, spill = false;
   for (const [k, v] of rows) {
-    label(p2, k, M, y);
-    const ls = wrap(v, F.serif, 11, leftW);
-    ls.forEach((l, i) => text(p2, l, M, y - 13 - i * 12.5, { f: F.serif, size: 11 }));
-    y -= 13 + ls.length * 12.5 + 5; rule(p2, M, M + leftW, y + 2); y -= 9;
-    if (y < 62) break;
+    const ls = wrap(v, F.serif, 11, cw), need = 13 + ls.length * 12.5 + 14;
+    if (y - need < 58) { if (spill) break; spill = true; cx = rx; cw = rw; y = topY - 16 - (planImg ? ph : 280) - 44; }
+    label(p2, k, cx, y);
+    wrap(v, F.serif, 11, cw).forEach((l, i) => text(p2, l, cx, y - 13 - i * 12.5, { f: F.serif, size: 11 }));
+    y -= 13 + wrap(v, F.serif, 11, cw).length * 12.5 + 5; rule(p2, cx, cx + cw, y + 2); y -= 9;
   }
   label(p2, 'Floor Plan', rx, topY - 4);
   if (planImg) {
-    const ph = Math.min(topY - 24 - 92, 300);
     p2.drawRectangle({ x: rx, y: topY - 16 - ph, width: rw, height: ph, borderColor: RULE, borderWidth: 0.5 });
     contain(p2, planImg, rx + 8, topY - 12 - ph, rw - 16, ph - 8);
     text(p2, `${planName}  ·  ${planSize.replace(/'/g, '′').replace(/ x /, ' × ')}`, rx, topY - 32 - ph, { f: F.italic, size: 10, color: MUTE });
