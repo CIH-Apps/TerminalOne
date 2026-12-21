@@ -42,9 +42,17 @@ export default async function handler(req, res) {
     const profile = { email, first_name: 'Test', last_name: 'Garage Builder', marketing_opt_in: q.optin === '1', opt_in_at: q.optin === '1' ? new Date().toISOString() : null,
       lead_tier: tier, lead_score: { known: 12, warm: 38, hot: 72 }[tier], last_active_at: new Date().toISOString(),
       score_detail: { builds: tier === 'known' ? 0 : 2, top_plan: 'b1' } };
+    if (q.rating) {   // simulate Sales having rated this contact already (e.g. Cold), to prove we leave it alone
+      const ex = await call('GET', `/contacts?email_eq=${encodeURIComponent(email)}&per_page=1`);
+      const c0 = (Array.isArray(ex) ? ex : ex?.data || [])[0];
+      if (c0) await call('PUT', `/contacts/${c0.id}`, { rating_id: Number(q.rating) || q.rating });
+    }
     const r = await upsertContact(profile, { link: 'https://customizer.terminaloneseattle.com' });
+    const after = r.id ? await call('GET', `/contacts/${r.id}`) : null;
+    const rt = (after?.ratings || []).map((x) => x.value).join(', ');
+    const cf = Object.fromEntries((after?.custom_field_values || []).map((x) => [Object.entries(m.field).find(([, f]) => f.id === x.custom_field_id)?.[0] || x.custom_field_id, x.value]));
     const noted = await addNote(r.id, `TEST from /api/spark-check: tier ${tier}${q.optin === '1' ? ', opted in' : ', no consent'}. Safe to delete.`);
-    return res.status(200).json({ ok: true, result: r, noted, sent: { tier, optin: q.optin === '1' } });
+    return res.status(200).json({ ok: true, result: r, noted, sent: { tier, optin: q.optin === '1' }, spark_now: { rating: rt, opted_in_at: after?.projects?.[0]?.opted_in_at ?? after?.opted_in_at ?? null, sources: (after?.registration_sources || []).map((x) => x.name), custom: cf } });
   } catch (e) {
     return res.status(200).json({ ok: false, error: String(e.message || e) });
   }

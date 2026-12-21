@@ -97,7 +97,9 @@ function optionValue(f, text) {
 
 function customValues(m, p, extra) {
   const d = p.score_detail || {}, v = [];
-  const put = (k, val) => { if (m.field[k] && val != null && val !== '') v.push({ custom_field_id: m.field[k].id, value: val }); };
+  // Spark wants dropdown / multi-select values as an array of option labels
+  const put = (k, val) => { const f = m.field[k]; if (!f || val == null || val === '') return;
+    v.push({ custom_field_id: f.id, value: /dropdown|select|checkbox|multi/i.test(f.input_type || '') && !Array.isArray(val) ? [String(val)] : val }); };
   put('score', p.lead_score ?? null);
   put('tier', p.lead_tier ? optionValue(m.field.tier, cap(p.lead_tier)) : null);
   const yn = /bool|check|toggle|yes.?no/i.test(m.field.consent?.input_type || '');
@@ -110,12 +112,16 @@ function customValues(m, p, extra) {
 }
 
 const RANK = { warm: 1, hot: 2 };
+// Spark gives every new contact a default rating ("New"); we may replace those. Anything else Sales set is left alone.
+const REPLACEABLE = (process.env.SPARK_REPLACEABLE_RATINGS || 'New').split(',').map(norm);
 // Spark rating to set, or undefined to leave it alone. Only ever RAISES a rating we own (none → Warm → Hot);
 // a rating Sales picked that isn't ours (e.g. "Reserved", "Purchaser", "Cold") is never touched, and we never lower Hot→Warm.
 function ratingFor(m, tier, currentRatingId) {
   const want = RANK[tier] ? m.rating[tier] : null;
   if (!want) return undefined;
   if (currentRatingId == null || currentRatingId === '') return want.id;
+  const cur = m.ratings.find((r) => String(r.id) === String(currentRatingId));
+  if (cur && REPLACEABLE.includes(norm(cur.name))) return want.id;
   const ours = Object.entries(m.rating).find(([, r]) => r && String(r.id) === String(currentRatingId));
   if (!ours) return undefined;                                   // Sales' own rating: leave it
   return RANK[tier] > RANK[ours[0]] ? want.id : undefined;      // raise only
@@ -125,7 +131,12 @@ async function findByEmail(email) {
   const j = await call('GET', `/contacts?email_eq=${encodeURIComponent(email)}&per_page=1`);
   return list(j)[0] || null;
 }
-const ratingIdOf = (c) => c?.rating_id ?? c?.rating?.id ?? null;
+// a contact's rating lives in c.ratings[] (one per project); take Terminal One's
+function ratingIdOf(c, m) {
+  const pid = m?.rating?.warm?.project_id ?? m?.rating?.hot?.project_id;
+  const r = (c?.ratings || []).find((x) => pid == null || String(x.project_id) === String(pid)) || (c?.ratings || [])[0];
+  return r?.id ?? c?.rating_id ?? c?.rating?.id ?? null;
+}
 
 // Create or update the contact. Returns { id, created, rating_set }.
 export async function upsertContact(profile, extra = {}) {
@@ -141,7 +152,8 @@ export async function upsertContact(profile, extra = {}) {
     custom_field_values: customValues(m, profile, extra),
   };
   if (profile.marketing_opt_in) body.opted_in_at = profile.opt_in_at || profile.created_at || new Date().toISOString();
-  const rating = ratingFor(m, profile.lead_tier, ratingIdOf(existing));
+  if (existing?.id && !existing.ratings) existing = (await call('GET', `/contacts/${existing.id}`).catch(() => null)) || existing;   // list rows may omit ratings
+  const rating = ratingFor(m, profile.lead_tier, ratingIdOf(existing, m));
   if (rating !== undefined) body.rating_id = rating;
   if (existing?.id) {
     // keep the contact's own registration source and never clear an opt-in another source recorded
@@ -149,6 +161,7 @@ export async function upsertContact(profile, extra = {}) {
     return { id: String(existing.id), created: false, rating_set: rating !== undefined };
   }
   if (m.source) body.registration_source_id = m.source.id;
+  if (rating === undefined && m.rating[profile.lead_tier]) body.rating_id = m.rating[profile.lead_tier].id;
   const c = await call('POST', '/contacts', body);
   return { id: String(c?.id ?? c?.data?.id ?? ''), created: true, rating_set: rating !== undefined };
 }
