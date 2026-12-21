@@ -7,7 +7,7 @@
 //
 // Everything is matched BY NAME in Spark, so Heather can create/rename things in Spark without a code change:
 //   ratings              "Warm", "Hot"                       (override: SPARK_RATING_WARM / SPARK_RATING_HOT = name or id)
-//   registration source  "Garage Builder"                    (override: SPARK_SOURCE)
+//   registration source  "Garage Builder" or "Customizer"    (override: SPARK_SOURCE)
 //   custom fields        names containing the words below   (see FIELDS)
 //   note author          SPARK_NOTE_AUTHOR (team member email or id); default: first team member
 const BASE = process.env.SPARK_API_BASE || 'https://api.spark.re/v2';
@@ -63,7 +63,8 @@ export async function lookup(force = false) {
   const pool = gbFields.length ? gbFields : fields;
   const field = {};
   for (const [k, words] of Object.entries(FIELDS)) {
-    const f = words.map((w) => pool.find((x) => norm(label(x)).includes(norm(w)))).find(Boolean);
+    const find = (rows) => words.map((w) => rows.find((x) => norm(label(x)).includes(norm(w)))).find(Boolean);
+    const f = find(pool) || find(fields.filter((x) => !/^email status/i.test(label(x))));
     if (f) field[k] = { id: f.id, name: label(f), input_type: f.input_type || f.type || null, options: f.options || f.values || null };
   }
   const author = process.env.SPARK_NOTE_AUTHOR;
@@ -71,7 +72,7 @@ export async function lookup(force = false) {
   META = {
     rating: { warm: byName(ratings, process.env.SPARK_RATING_WARM || 'Warm'), hot: byName(ratings, process.env.SPARK_RATING_HOT || 'Hot') },
     ratings: ratings.map((r) => ({ id: r.id, name: label(r) })),
-    source: byName(sources, process.env.SPARK_SOURCE || 'Garage Builder'),
+    source: [process.env.SPARK_SOURCE, 'Garage Builder', 'Customizer', 'Garage Customizer'].filter(Boolean).map((n) => byName(sources, n)).find(Boolean) || null,
     field,
     noteAuthor: tm ? { id: tm.id, name: [tm.first_name, tm.last_name].filter(Boolean).join(' ') || tm.email || String(tm.id) } : null,
     counts: { ratings: ratings.length, custom_fields: fields.length, registration_sources: sources.length, team_members: team.length },
