@@ -1,8 +1,15 @@
-// Spark.re (new-development CRM). Confirmed from Spark's public API docs:
-//   REST v2 at https://api.spark.re/v2 · header  Authorization: Token token="<key>"
-//   POST /v2/contacts and PUT /v2/contacts/:id   (writes need a PROJECT-level key)
-// NOT publicly documented — confirm with support@spark.re, then switch on with env vars:
-//   contact field names beyond email, interactions/notes, custom fields.
+// Spark.re (new-development CRM) — REST v2, https://api.spark.re/v2, header  Authorization: Token token="<key>"
+// Writes need a PROJECT-level key (Terminal One project). Endpoints used (from Spark's API reference):
+//   GET  /contact-ratings · /custom-fields · /registration-sources · /team-members     (lookups, cached per instance)
+//   GET  /contacts?email_eq=…   POST /contacts   PUT /contacts/:id                         (contact upsert)
+//   POST /notes  { contact_id, team_member_id, text }                                     (activity log)
+// Body fields on a contact: rating_id, registration_source_id, opted_in_at, custom_field_values:[{custom_field_id,value}]
+//
+// Everything is matched BY NAME in Spark, so Heather can create/rename things in Spark without a code change:
+//   ratings              "Warm", "Hot"                       (override: SPARK_RATING_WARM / SPARK_RATING_HOT = name or id)
+//   registration source  "Garage Builder"                    (override: SPARK_SOURCE)
+//   custom fields        names containing the words below   (see FIELDS)
+//   note author          SPARK_NOTE_AUTHOR (team member email or id); default: first team member
 const BASE = process.env.SPARK_API_BASE || 'https://api.spark.re/v2';
 const KEY = process.env.SPARK_API_KEY;
 export const sparkEnabled = () => !!KEY;
@@ -17,49 +24,135 @@ async function call(method, path, body) {
   if (!r.ok) throw new Error(`Spark ${method} ${path} → ${r.status}: ${text.slice(0, 300)}`);
   return json;
 }
-
-// Contact fields. email is confirmed; the rest follow Spark's naming but must be confirmed.
-function contactBody(p) {
-  const b = { email: p.email };
-  if (p.first_name) b.first_name = p.first_name;
-  if (p.last_name) b.last_name = p.last_name;
-  if (p.phone) b.phone = p.phone;
-  if (process.env.SPARK_SOURCE_FIELD) b[process.env.SPARK_SOURCE_FIELD] = 'Garage Builder';   // e.g. a source / registration field
-  if (process.env.SPARK_OPTIN_FIELD) b[process.env.SPARK_OPTIN_FIELD] = !!p.marketing_opt_in;
-  if (process.env.SPARK_TIER_FIELD && p.lead_tier) b[process.env.SPARK_TIER_FIELD] = p.lead_tier[0].toUpperCase() + p.lead_tier.slice(1);
-  if (process.env.SPARK_SCORE_FIELD && p.lead_score != null) b[process.env.SPARK_SCORE_FIELD] = p.lead_score;
-  return b;
-}
-
-export async function upsertContact(profile) {
-  if (profile.spark_contact_id) { await call('PUT', `/contacts/${profile.spark_contact_id}`, contactBody(profile)); return profile.spark_contact_id; }
-  try {
-    const c = await call('POST', '/contacts', contactBody(profile));
-    return String(c?.id ?? c?.data?.id ?? '');
-  } catch (e) {
-    // already in Spark → find by email (filter syntax follows Spark's documented `_eq` style filters)
-    const found = await call('GET', `/contacts?email_eq=${encodeURIComponent(profile.email)}&per_page=1`).catch(() => null);
-    const c = Array.isArray(found) ? found[0] : found?.data?.[0];
-    if (c?.id) { await call('PUT', `/contacts/${c.id}`, contactBody(profile)); return String(c.id); }
-    throw e;
+const list = (j) => (Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.results) ? j.results : []);
+const label = (x) => String(x?.name ?? x?.value ?? x?.title ?? x?.label ?? '').trim();
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+async function all(path) {   // first few pages are plenty for settings lists
+  const out = [];
+  for (let page = 1; page <= 5; page++) {
+    const rows = list(await call('GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`));
+    out.push(...rows); if (rows.length < 100) break;
   }
+  return out;
 }
 
-// Optional: log activity on the contact. Set SPARK_INTERACTION_PATH (e.g. "/interactions") and
-// SPARK_INTERACTION_TYPE_ID once Spark support confirms the endpoint and body.
-export async function logInteraction(contactId, description) {
-  const path = process.env.SPARK_INTERACTION_PATH;
-  if (!path || !contactId) return false;
-  await call('POST', path, { contact_id: Number(contactId) || contactId, interaction_type_id: process.env.SPARK_INTERACTION_TYPE_ID || undefined, description });
-  return true;
+// custom fields we fill, matched by the words in the field's name in Spark
+const FIELDS = {
+  score:   ['lead score'],
+  tier:    ['tier'],
+  consent: ['marketing consent', 'consent'],
+  builds:  ['builds saved', 'builds'],
+  active:  ['last active'],
+  unit:    ['unit interest', 'unit'],
+  link:    ['view build', 'build link'],
+};
+
+let META = null, META_AT = 0;
+export async function lookup(force = false) {
+  if (META && !force && Date.now() - META_AT < 10 * 60e3) return META;
+  const [ratings, fields, sources, team] = await Promise.all([
+    all('/contact-ratings'), all('/custom-fields'), all('/registration-sources'), all('/team-members').catch(() => []),
+  ]);
+  const byName = (rows, want) => {
+    if (want == null) return null;
+    if (/^\d+$/.test(String(want))) return rows.find((r) => String(r.id) === String(want)) || null;
+    return rows.find((r) => norm(label(r)) === norm(want)) || null;
+  };
+  const gbFields = fields.filter((f) => /garage builder/i.test(label(f)));
+  const pool = gbFields.length ? gbFields : fields;
+  const field = {};
+  for (const [k, words] of Object.entries(FIELDS)) {
+    const f = words.map((w) => pool.find((x) => norm(label(x)).includes(w))).find(Boolean);
+    if (f) field[k] = { id: f.id, name: label(f), input_type: f.input_type || f.type || null, options: f.options || f.values || null };
+  }
+  const author = process.env.SPARK_NOTE_AUTHOR;
+  const tm = author ? team.find((t) => String(t.id) === author || norm(t.email) === norm(author)) : team[0];
+  META = {
+    rating: { warm: byName(ratings, process.env.SPARK_RATING_WARM || 'Warm'), hot: byName(ratings, process.env.SPARK_RATING_HOT || 'Hot') },
+    ratings: ratings.map((r) => ({ id: r.id, name: label(r) })),
+    source: byName(sources, process.env.SPARK_SOURCE || 'Garage Builder'),
+    field,
+    noteAuthor: tm ? { id: tm.id, name: [tm.first_name, tm.last_name].filter(Boolean).join(' ') || tm.email || String(tm.id) } : null,
+    counts: { ratings: ratings.length, custom_fields: fields.length, registration_sources: sources.length, team_members: team.length },
+  };
+  META_AT = Date.now();
+  return META;
 }
 
-// Optional: a follow-up task for the sales team. Set SPARK_TASK_PATH (e.g. "/tasks") once Spark support
-// confirms the endpoint; otherwise the note is logged as an interaction (if enabled) and the email alert still goes out.
-export async function createTask(contactId, title, description) {
-  const path = process.env.SPARK_TASK_PATH;
-  if (!path || !contactId) return false;
-  const due = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-  await call('POST', path, { contact_id: Number(contactId) || contactId, name: title, description, due_date: due });
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const PLAN_NAMES = { a1: 'Type A·1', a2: 'Type A·2', b1: 'Type B·1', b2: 'Type B·2', c: 'Type C' };
+
+// value for a dropdown: the option whose label matches, else the text
+function optionValue(f, text) {
+  const opts = Array.isArray(f?.options) ? f.options : null;
+  if (!opts || text == null) return text;
+  const o = opts.find((x) => norm(typeof x === 'object' ? label(x) : x) === norm(text));
+  return o == null ? text : typeof o === 'object' ? (o.value ?? label(o)) : o;
+}
+
+function customValues(m, p, extra) {
+  const d = p.score_detail || {}, v = [];
+  const put = (k, val) => { if (m.field[k] && val != null && val !== '') v.push({ custom_field_id: m.field[k].id, value: val }); };
+  put('score', p.lead_score ?? null);
+  put('tier', p.lead_tier ? optionValue(m.field.tier, cap(p.lead_tier)) : null);
+  const yn = /bool|check|toggle|yes.?no/i.test(m.field.consent?.input_type || '');
+  put('consent', yn ? !!p.marketing_opt_in : optionValue(m.field.consent, p.marketing_opt_in ? 'Yes' : 'No'));
+  put('builds', d.builds ?? extra?.builds ?? null);
+  put('active', (p.last_active_at || d.last_active_at || '').slice(0, 10) || null);
+  put('unit', d.top_plan ? optionValue(m.field.unit, PLAN_NAMES[d.top_plan] || d.top_plan) : null);
+  put('link', extra?.link || null);
+  return v;
+}
+
+const RANK = { warm: 1, hot: 2 };
+// Spark rating to set, or undefined to leave it alone. Only ever RAISES a rating we own (none → Warm → Hot);
+// a rating Sales picked that isn't ours (e.g. "Reserved", "Purchaser", "Cold") is never touched, and we never lower Hot→Warm.
+function ratingFor(m, tier, currentRatingId) {
+  const want = RANK[tier] ? m.rating[tier] : null;
+  if (!want) return undefined;
+  if (currentRatingId == null || currentRatingId === '') return want.id;
+  const ours = Object.entries(m.rating).find(([, r]) => r && String(r.id) === String(currentRatingId));
+  if (!ours) return undefined;                                   // Sales' own rating: leave it
+  return RANK[tier] > RANK[ours[0]] ? want.id : undefined;      // raise only
+}
+
+async function findByEmail(email) {
+  const j = await call('GET', `/contacts?email_eq=${encodeURIComponent(email)}&per_page=1`);
+  return list(j)[0] || null;
+}
+const ratingIdOf = (c) => c?.rating_id ?? c?.rating?.id ?? null;
+
+// Create or update the contact. Returns { id, created, rating_set }.
+export async function upsertContact(profile, extra = {}) {
+  const m = await lookup();
+  let existing = null;
+  if (profile.spark_contact_id) existing = await call('GET', `/contacts/${profile.spark_contact_id}`).catch(() => null);
+  if (!existing) existing = await findByEmail(profile.email);
+  const body = {
+    email: profile.email,
+    ...(profile.first_name ? { first_name: profile.first_name } : {}),
+    ...(profile.last_name ? { last_name: profile.last_name } : {}),
+    ...(profile.phone ? { phone: profile.phone } : {}),
+    custom_field_values: customValues(m, profile, extra),
+  };
+  if (profile.marketing_opt_in) body.opted_in_at = profile.opt_in_at || profile.created_at || new Date().toISOString();
+  const rating = ratingFor(m, profile.lead_tier, ratingIdOf(existing));
+  if (rating !== undefined) body.rating_id = rating;
+  if (existing?.id) {
+    // keep the contact's own registration source and never clear an opt-in another source recorded
+    await call('PUT', `/contacts/${existing.id}`, body);
+    return { id: String(existing.id), created: false, rating_set: rating !== undefined };
+  }
+  if (m.source) body.registration_source_id = m.source.id;
+  const c = await call('POST', '/contacts', body);
+  return { id: String(c?.id ?? c?.data?.id ?? ''), created: true, rating_set: rating !== undefined };
+}
+
+// Activity on the contact, as a Spark note (Spark requires a team member as the note's author).
+export async function addNote(contactId, text) {
+  if (!contactId) return false;
+  const m = await lookup();
+  if (!m.noteAuthor) return false;
+  await call('POST', '/notes', { contact_id: Number(contactId) || contactId, team_member_id: m.noteAuthor.id, text });
   return true;
 }

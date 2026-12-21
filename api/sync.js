@@ -4,7 +4,7 @@
 //        update Spark (tier, score, note) · Warm/Hot opted-in leads → outbound marketing webhook
 //        Hot → AI lead brief, email alert to the sales team, Spark task, optional ClickUp task.
 import { createClient } from '@supabase/supabase-js';
-import { sparkEnabled, upsertContact, logInteraction, createTask } from './_lib/spark.js';
+import { sparkEnabled, upsertContact, addNote } from './_lib/spark.js';
 import { facts, aiBrief } from './_lib/brief.js';
 
 const admin = () => createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
@@ -21,10 +21,10 @@ export default async function handler(req, res) {
   try {
     if (table === 'profiles') {
       if (sparkEnabled()) {
-        const id = await upsertContact(record);
+        const { id, created } = await upsertContact(record, { link: TOOL_URL });
         if (id) await sb.from('profiles').update({ spark_contact_id: id }).eq('id', record.id);
-        await logInteraction(id, `Created an account in the Terminal One Garage Builder. Marketing consent: ${record.marketing_opt_in ? 'yes' : 'NO - do not market'}.`);
-        log.push(`spark contact ${id}`);
+        await addNote(id, `${created ? 'Created' : 'Signed in to'} an account in the Terminal One Garage Builder. Marketing consent: ${record.marketing_opt_in ? 'yes' : 'NO - do not market'}.`);
+        log.push(`spark contact ${id}${created ? ' (new)' : ''}`);
       }
     }
 
@@ -47,13 +47,13 @@ export default async function handler(req, res) {
 
       let sparkId = p.spark_contact_id;
       if (sparkEnabled()) {
-        sparkId = await upsertContact(p);
+        const up = await upsertContact(p, { link: TOOL_URL, builds: detail.builds });
+        sparkId = up.id;
         if (sparkId && sparkId !== p.spark_contact_id) await sb.from('profiles').update({ spark_contact_id: sparkId }).eq('id', uid);
         const note = `Garage Builder lead is now ${to.toUpperCase()} (was ${record.from_tier}; ${record.reason || 'score'}; score ${record.score}/100).` +
           (brief ? `\n\n${brief}` : '') + (p.marketing_opt_in ? '' : '\n\nNo marketing consent: sales follow-up only.');
-        await logInteraction(sparkId, note);
-        if (to === 'hot') await createTask(sparkId, `Call ${f.name}: hot Garage Builder lead`, brief || note);
-        log.push('spark updated');
+        await addNote(sparkId, (to === 'hot' ? `CALL THIS LEAD (hot). ` : '') + note);   // Spark's API has no tasks; Hot also emails sales
+        log.push(`spark updated${up.rating_set ? ' + rating' : ''}`);
       }
 
       if (to === 'hot') {

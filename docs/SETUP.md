@@ -45,7 +45,7 @@ Keep a scratch note open for the values marked **📋**.
    Supabase's built-in sender is limited to a handful of emails per hour and is for testing
    only. Use Resend, Postmark or SendGrid with a sender like `garage@terminaloneseattle.com`
    (add the DNS records they give you).
-6. **Authentication → URL Configuration** → Site URL: `https://build.terminaloneseattle.com`
+6. **Authentication → URL Configuration** → Site URL: `https://customizer.terminaloneseattle.com`
    (or your Vercel URL for now).
 7. **Project Settings → API keys / Data API**, copy:
    - 📋 Project URL → `SUPABASE_URL`
@@ -75,23 +75,28 @@ Keep a scratch note open for the values marked **📋**.
 5. Check: open `https://<your-url>/api/config` → shows your Supabase URL. Open the site → 3D loads,
    **Save build** appears under the logo.
 6. **Custom domain** (recommended — keeps sign-in reliable inside the iframe):
-   Project → Settings → **Domains** → add `build.terminaloneseattle.com` → add the CNAME record
+   Project → Settings → **Domains** → add `customizer.terminaloneseattle.com` → add the CNAME record
    Vercel shows at the domain's DNS host. Then update the Supabase Site URL (step 2.6).
 
 From now on every `git push` to `main` deploys automatically; other branches get preview links.
 
 ---
 
-## 4. Supabase webhooks → Vercel (new leads & hot leads)
+## 4. Supabase → Vercel (new leads & tier changes) — automatic
 
-Supabase → **Database → Webhooks** → **Create a new hook**, twice:
+No dashboard webhooks are needed. Migrations `0003` and `0005` install database triggers that POST to
+`/api/sync` (header `x-webhook-secret`) through `pg_net` whenever:
+- a `profiles` row is inserted (new sign-up → Spark contact), or
+- a `lead_transitions` row is inserted (tier change Known → Warm → Hot, or Hot cooling to Warm).
 
-| Name | Table | Events | Type | URL | Header |
-|---|---|---|---|---|---|
-| `new-lead` | `profiles` | Insert | HTTP Request, POST | `https://build.terminaloneseattle.com/api/sync` | `x-webhook-secret: <WEBHOOK_SECRET>` |
-| `hot-lead` | `campaign_triggers` | Insert | HTTP Request, POST | same | same |
-
-(If Webhooks asks to enable the `pg_net` extension, enable it.)
+The target URL is the `sync_url` row in `app_settings`:
+```sql
+update app_settings set value = '"https://customizer.terminaloneseattle.com/api/sync"' where key = 'sync_url';
+```
+⚠️ There is one Supabase project for test and live, and `sync_url` decides which deployment handles
+syncs — by default production (`main`). Spark changes must be on `main` (or `sync_url` pointed at a
+preview with a Vercel protection-bypass) before a sign-up test proves anything. For safe testing use
+`/api/spark-check` on a preview (below).
 
 ---
 
@@ -104,7 +109,7 @@ New page (template **Blank Page**) → one full-width section → **Code** modul
 #page-container .et_pb_row:has(.t1-builder){width:100%!important;max-width:100%!important;padding:0!important}
 .t1-builder{display:block;width:100%;height:100vh;height:100dvh;border:0;background:#050506}</style>
 <iframe class="t1-builder" id="t1b" title="Terminal One Garage Builder"
-        src="https://build.terminaloneseattle.com/" allow="fullscreen; autoplay"></iframe>
+        src="https://customizer.terminaloneseattle.com/" allow="fullscreen; autoplay"></iframe>
 <script>/* pass campaign tags (utm_*, gclid, fbclid) through to the builder */
 (function(){var f=document.getElementById('t1b'),q=location.search;if(q)f.src=f.src+q;})();</script>
 ```
@@ -122,14 +127,32 @@ Link it from the Garages and Floor Plans pages ("Design your garage").
 5. **My builds** → the build is listed → Open restores it.
 6. Supabase → **Table Editor**: `profiles` (your row), `builds`, `events` (option changes from
    *before* you signed in are attached to you), `visits`.
-7. Score check: 1 visit day + 1 build (2) + 1 PDF (3) = 6 ≥ 5 → `campaign_triggers` has a row
-   and `synced_at` is filled → the Spark contact / ClickUp task / webhook fired.
+7. Score check: `select * from lead_summary;` — tier is Known until the score reaches 30 (Warm) or 60 with
+   2+ visit days (Hot). Each tier change adds a `lead_transitions` row; `synced_at` is filled once Spark / email ran.
 8. Reports: SQL Editor → `select * from lead_summary;` and `select * from option_popularity;`
 
 ## Tuning
 
-- Scoring weights and threshold: `app_settings` row `lead_score`
-  (`{"threshold":5,"w_visit_day":1,"w_build_saved":2,"w_pdf":3}`).
-  "3 logins" rule = `{"threshold":3,"w_visit_day":1,"w_build_saved":0,"w_pdf":0}`.
-- Spark extras (source field, opt-in field, interactions): set the `SPARK_*` variables once
-  Spark support confirms the field names and endpoint (see docs/SPEC.md §7).
+- Scoring thresholds: `app_settings` row `lead_scoring`
+  (`{"warm":30,"hot":60,"hot_min_visit_days":2,"cooldown_days":30,"half_life_days":14}`).
+  Marketing consent does not affect the tier (migration `0007`); it is its own flag.
+
+## 7. Spark (Terminal One project)
+
+Key: Spark → Settings → API → New API Key, **project-level**, Read on Contacts, Contact Ratings, Custom Fields,
+Notes, Registration Sources, Team Members; Write on Contacts and Notes. Vercel env `SPARK_API_KEY`.
+
+Set up in Spark (matched **by name**, so no ids in code):
+- Contact ratings **Warm** and **Hot** (`SPARK_RATING_WARM` / `SPARK_RATING_HOT` to use other names or ids)
+- Registration source **Garage Builder** (`SPARK_SOURCE`)
+- Custom fields (names starting "Garage Builder – "): Lead Score (number), Tier (Known/Warm/Hot),
+  Marketing Consent (yes/no), Builds Saved (number), Last Active (date), Unit Interest (Type A·1 … Type C), View Build (link)
+- Notes are written as a team member: `SPARK_NOTE_AUTHOR` = that member's email or id (default: the first team member)
+
+Rules: a new contact gets the Garage Builder source; the rating is only ever **raised** (none → Warm → Hot) and a
+rating Sales set that isn't Warm/Hot is never changed; opted-in contacts get `opted_in_at`. Spark's API has no
+tasks, so a Hot lead gets a "CALL THIS LEAD" note plus the sales email.
+
+Check on a **preview** deployment (404 in production; key must be on Preview):
+- `/api/spark-check` → what was found and what's `missing`
+- `/api/spark-check?test=you+t1test1@domain.com&tier=warm&optin=1` → creates/updates a test contact
