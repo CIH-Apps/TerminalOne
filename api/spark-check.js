@@ -2,7 +2,7 @@
 //   ?            → what the Spark key can see: ratings, custom fields, registration sources, note author (names + ids, no secrets)
 //   ?test=<email containing +t1test>&tier=known|warm|hot&optin=1&rating=<id to pre-set>
 //                → create/update that TEST contact exactly like a real sign-up / tier change, and report what happened
-import { sparkEnabled, lookup, upsertContact, addNote } from './_lib/spark.js';
+import { sparkEnabled, lookup, upsertContact, addNote, call } from './_lib/spark.js';
 
 export default async function handler(req, res) {
   if (process.env.VERCEL_ENV === 'production') return res.status(404).end();
@@ -17,6 +17,24 @@ export default async function handler(req, res) {
         !m.noteAuthor && 'a team member to author notes',
       ].filter(Boolean);
       return res.status(200).json({ ok: missing.length === 0, missing, mapping: m });
+    }
+    if (q.probe) {   // diagnose custom-field formats on a +t1test contact, one field at a time
+      const email = String(q.probe);
+      if (!/\+t1test[^@]*@/i.test(email)) return res.status(400).json({ error: 'probe email must contain +t1test' });
+      const found = await call('GET', `/contacts?email_eq=${encodeURIComponent(email)}&per_page=1`);
+      let c = (Array.isArray(found) ? found : found?.data || [])[0];
+      if (!c) c = await call('POST', '/contacts', { email, first_name: 'Test', last_name: 'Garage Builder', ...(m.source ? { registration_source_id: m.source.id } : {}) });
+      const samples = { score: 38, tier: 'Warm', consent: 'Yes', builds: 2, active: new Date().toISOString().slice(0, 10), unit: 'Type B·1', link: 'https://customizer.terminaloneseattle.com' };
+      const tries = {};
+      for (const [k, f] of Object.entries(m.field)) {
+        tries[k] = {};
+        for (const [label, v] of [['native', samples[k]], ['string', String(samples[k])], ['array', [String(samples[k])]]]) {
+          try { await call('PUT', `/contacts/${c.id}`, { custom_field_values: [{ custom_field_id: f.id, value: v }] }); tries[k][label] = 'ok'; break; }
+          catch (e) { tries[k][label] = String(e.message || e).slice(0, 160); }
+        }
+      }
+      const after = await call('GET', `/contacts/${c.id}`);
+      return res.status(200).json({ ok: true, contact_id: c.id, tries, contact_after: after });
     }
     const email = String(q.test);
     if (!/\+t1test[^@]*@/i.test(email)) return res.status(400).json({ error: 'test email must contain +t1test, e.g. scott.hannaman+t1test1@rsir.com' });

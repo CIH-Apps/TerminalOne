@@ -14,7 +14,7 @@ const BASE = process.env.SPARK_API_BASE || 'https://api.spark.re/v2';
 const KEY = process.env.SPARK_API_KEY;
 export const sparkEnabled = () => !!KEY;
 
-async function call(method, path, body) {
+export async function call(method, path, body) {
   const r = await fetch(BASE + path, {
     method,
     headers: { Authorization: `Token token="${KEY}"`, 'Content-Type': 'application/json', Accept: 'application/json' },
