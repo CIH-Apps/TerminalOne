@@ -50,8 +50,9 @@ const FIELDS = {
 let META = null, META_AT = 0;
 export async function lookup(force = false) {
   if (META && !force && Date.now() - META_AT < 10 * 60e3) return META;
+  let teamErr = null;
   const [ratings, fields, sources, team] = await Promise.all([
-    all('/contact-ratings'), all('/custom-fields'), all('/registration-sources'), all('/team-members').catch(() => []),
+    all('/contact-ratings'), all('/custom-fields'), all('/registration-sources'), all('/team-members').catch((e) => { teamErr = String(e.message || e); return []; }),
   ]);
   const byName = (rows, want) => {
     if (want == null) return null;
@@ -62,7 +63,7 @@ export async function lookup(force = false) {
   const pool = gbFields.length ? gbFields : fields;
   const field = {};
   for (const [k, words] of Object.entries(FIELDS)) {
-    const f = words.map((w) => pool.find((x) => norm(label(x)).includes(w))).find(Boolean);
+    const f = words.map((w) => pool.find((x) => norm(label(x)).includes(norm(w)))).find(Boolean);
     if (f) field[k] = { id: f.id, name: label(f), input_type: f.input_type || f.type || null, options: f.options || f.values || null };
   }
   const author = process.env.SPARK_NOTE_AUTHOR;
@@ -74,6 +75,9 @@ export async function lookup(force = false) {
     field,
     noteAuthor: tm ? { id: tm.id, name: [tm.first_name, tm.last_name].filter(Boolean).join(' ') || tm.email || String(tm.id) } : null,
     counts: { ratings: ratings.length, custom_fields: fields.length, registration_sources: sources.length, team_members: team.length },
+    all_custom_fields: fields.map((f) => ({ id: f.id, name: label(f), category: f.category || null })),
+    all_sources: sources.map((r) => ({ id: r.id, name: label(r), category: r.category || null })),
+    team_error: teamErr,
   };
   META_AT = Date.now();
   return META;
