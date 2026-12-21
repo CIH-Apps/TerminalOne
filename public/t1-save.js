@@ -49,7 +49,8 @@ addEventListener('visibilitychange', () => document.hidden && flush());
 const flat = (o, p = '', out = {}) => { for (const [k, v] of Object.entries(o || {})) { const key = p ? `${p}.${k}` : k;
   if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, key, out); else if (Array.isArray(v)) v.forEach((x, i) => (out[`${key}.${i}`] = x)); else out[key] = v; } return out; };
 let last = flat(T1.getBuild()), diffT = null;
-const IGNORE = /^(schemaVersion|cars\.spots|lift\.raise)/;   // noisy sliders
+// not choices: display names (labels.*), the v1 one-lift summary (lift.*, duplicates lifts.*), and sliders
+const IGNORE = /^(schemaVersion|labels\.|lift\.|cars\.spots|lifts\.\d+\.raise)/;
 function diffSoon() { clearTimeout(diffT); diffT = setTimeout(() => {
   const now = flat(T1.getBuild()); let n = 0;
   for (const k of new Set([...Object.keys(last), ...Object.keys(now)])) {
