@@ -10,7 +10,7 @@ export default async function handler(req, res) {
   try {
     const m = await lookup(true);
     const q = req.query || {};
-    if (!q.test) {
+    if (!q.test && !q.probe) {
       const missing = [
         !m.rating.warm && 'contact rating "Warm"', !m.rating.hot && 'contact rating "Hot"', !m.source && 'registration source "Garage Builder"',
         ...['score', 'tier', 'consent', 'builds', 'active', 'unit', 'link'].filter((k) => !m.field[k]).map((k) => `custom field for ${k}`),
