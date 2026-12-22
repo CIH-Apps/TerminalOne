@@ -1684,8 +1684,10 @@ function carRow(list,key,id,d,on,meta,onPick){const row=document.createElement('
 function freeUnusedCars(){Object.keys(carCache).forEach(id=>{if(bays.some(b=>b.car===id)||(typeof LIFTS!=='undefined'&&LIFTS.some(L=>L.under===id)))return;const p=carCache[id];delete carCache[id];delete window['__'+id];
   p.then(r=>r.obj.traverse(o=>{if(o.geometry)o.geometry.dispose();[].concat(o.material||[]).forEach(m=>{carMats.delete(m);
     ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','clearcoatNormalMap','clearcoatMap','clearcoatRoughnessMap','alphaMap'].forEach(k=>m[k]&&m[k].dispose());m.dispose();});})).catch(()=>{});});}
-function loadCar(id){if(carCache[id])return carCache[id];const d=CARS[id];
-  return carCache[id]=loadAsset(MOBILE?'m_'+d.asset:d.asset).then(bin=>new Promise((res,rej)=>{const ld=new GLTFLoader();ld.setMeshoptDecoder(MeshoptDecoder);
+// a failed download is forgotten, so picking the same car again retries it
+function loadCar(id){if(carCache[id])return carCache[id];const p=carCache[id]=loadCar0(id);p.catch(()=>{if(carCache[id]===p)delete carCache[id];});return p;}
+function loadCar0(id){const d=CARS[id];
+  return loadAsset(MOBILE?'m_'+d.asset:d.asset).then(bin=>new Promise((res,rej)=>{const ld=new GLTFLoader();ld.setMeshoptDecoder(MeshoptDecoder);
     ld.parse(bin,'',gltf=>{const m=gltf.scene;
       m.traverse(o=>{if(o.isMesh&&o.geometry){o.geometry.computeBoundingBox();o.geometry.computeBoundingSphere();}});   // measure from the real vertices (some files carry stale bounds)
       m.traverse(o=>{if(!o.isMesh)return;const mats=[].concat(o.material);
@@ -1788,12 +1790,14 @@ function layoutBays(){
   if(typeof rebuildCarDims==='function')rebuildCarDims();
   updateBayTitles();
   envDirty=true;renderer.shadowMap.needsUpdate=true;if(typeof kick==='function')kick(4);}
+function carFailed(id){if(typeof toast==='function')toast(`Couldn't load the ${CARS[id]?.name||'car'}. Check your connection and pick it again.`);}
 async function setBay(i,id){const b=bays[i],prev=b.car;if(prev===id)return;
   // picking a car that already sits in another bay swaps the two
   const j=id?bays.findIndex((o,k)=>k!==i&&o.car===id):-1;
-  if(j>=0){const o=bays[j];o.car=prev;o.group.clear();if(prev){const r=await loadCar(prev);o.group.add(r.obj);o.w=r.width;}else o.w=0;}
+  if(j>=0){const o=bays[j];o.car=prev;o.group.clear();if(prev){try{const r=await loadCar(prev);o.group.add(r.obj);o.w=r.width;}catch(e){o.car=null;o.w=0;carFailed(prev);}}else o.w=0;}
   b.car=id;b.group.clear();
-  if(id){updateCarsUI();const r=await loadCar(id);if(b.car!==id)return;b.group.add(r.obj);b.w=r.width;window['__'+id]=r;}else b.w=0;
+  if(id){updateCarsUI();let r;try{r=await loadCar(id);}catch(e){if(b.car===id){b.car=null;b.w=0;layoutBays();updateCarsUI();}carFailed(id);return;}
+    if(b.car!==id)return;b.group.add(r.obj);b.w=r.width;window['__'+id]=r;}else b.w=0;
   layoutBays();updateCarsUI();freeUnusedCars();}
 function updateBayTitles(){
   const [LW,RWd]=MIRROR?['right','left']:['left','right'];
@@ -2205,7 +2209,10 @@ function setPart(id,hex,name){const p=PARTS.find(x=>x[0]===id);p[2].forEach((m,i
      b.onclick=()=>setPart(id,hx,n);sws.appendChild(b);});
    row.querySelector('.pick').addEventListener('input',e=>setPart(id,e.target.value,e.target.value.toUpperCase()));
    (id==='leftWall'?document.getElementById('lwc'):id==='rightWall'?document.getElementById('rwc'):host).appendChild(row);});
- document.getElementById('matReset').onclick=()=>{PARTS.forEach(([id,,,def])=>setPart(id,def,'Original'));defaultWalls();};
+ document.getElementById('matReset').onclick=()=>{PARTS.forEach(([id,,,def])=>setPart(id,def,'Original'));defaultWalls();
+   state.floorColor='gray';state.epoxy='dark';document.querySelector('#ffin button[data-f="polished"]')?.click();   // garage floor: polished gray concrete
+   if(typeof applyMezzFloor==='function'){applyMezzFloor('white');applyMezzColor(0);}                              // mezzanine floor
+   document.querySelector('#msw .sw[title="White"]')?.click();};                                                   // stair treads
  ['right','left','back'].forEach(side=>{const W=WALLS[side],el=document.getElementById(W.chips);Object.entries(RW).forEach(([k,f])=>{const b=document.createElement('button');b.dataset.rw=k;b.textContent=f.name;if(k===W.cur)b.className='on';b.onclick=()=>setWallFinish(side,k);el.appendChild(b);});});}
 // default look: smooth white panels on both side walls
 function defaultWalls(){setWallFinish('right','drywall');setWallFinish('left','drywall');setWallFinish('back','drywall');}
@@ -2266,7 +2273,6 @@ const TAGS=(()=>{const wrap=document.createElement('div');wrap.id='tags';documen
     ['wall-'+L('right'),cap(L('right'))+' wall', X1-.15, 6.5, rightZ, ()=>matGoto('walls',L('right'))],
     ['wall-back','Back wall', -2.5, 17.5, Z0+.15, ()=>matGoto('walls','back')],
     ['wall-restroom','Restroom', X0+4, 5, RR_Z+.1, ()=>matGoto('walls','restroom')],
-    ['wall-front','Front wall', 0, 12, Z1-.15, ()=>matGoto('walls','front')],
     ['art-feature','Artwork', ARTX-.6, 9+ART_H/2-1.1, ART_Z-ART_W/2+2.2, ()=>openArtTray('feature'), ()=>state.art],
     ['gfloor','Garage floor', 0, .05, FRONT_Z+2.6, ()=>matGoto('floors',null,'Garage floor')],
     ['mfloor','Mezzanine floor', X0+3, MEZ_Y+.2, MEZ_Z-4, ()=>matGoto('floors',null,'Mezzanine floor'), ()=>state.mezz],
@@ -2274,8 +2280,10 @@ const TAGS=(()=>{const wrap=document.createElement('div');wrap.id='tags';documen
     ['ceiling','Ceiling', -3.5, H-.25, 4, ()=>matGoto('details')],
     ['steel','Beams & railings', 3.5, H-1.3, 10, ()=>matGoto('details')],
   ];
-  let doneSet=new Set();try{doneSet=new Set(JSON.parse(localStorage.getItem('t1_tagsDone2')||'[]'));}catch(e){}
-  const save=()=>{try{localStorage.setItem('t1_tagsDone2',JSON.stringify([...doneSet]));}catch(e){}};
+  // customized labels are remembered for this visit only (finishes aren't kept between visits either); drop the old permanent copy
+  try{localStorage.removeItem('t1_tagsDone2');localStorage.removeItem('t1_tagsHidden');}catch(e){}
+  let doneSet=new Set();try{doneSet=new Set(JSON.parse(sessionStorage.getItem('t1_tagsDone2')||'[]'));}catch(e){}
+  const save=()=>{try{sessionStorage.setItem('t1_tagsDone2',JSON.stringify([...doneSet]));}catch(e){}};
   const list=DEF.map(([id,t,x,y,z,go,when],i)=>{const b=document.createElement('button');b.className='tag';b.type='button';b.dataset.area=id;
     b.innerHTML='<i></i>'+t;b.onclick=e=>{e.stopPropagation();if(!id.startsWith('art-'))setMat(true);go();};wrap.appendChild(b);return {id,b,p:new THREE.Vector3(MX(x),y,z),when,pin:id==='gfloor'};});
   const bar=document.createElement('div');bar.id='tagHint';bar.innerHTML='<span>Tap a label to customize it</span><button type="button" aria-label="Hide labels">Hide</button>';
@@ -2292,19 +2300,20 @@ const TAGS=(()=>{const wrap=document.createElement('div');wrap.id='tags';documen
       if(t.pin&&ahead&&y>=r.height-bot)y=r.height-bot-(ph?20:60);   // the garage-floor tag sits in front of the cars: pin it to the bottom of the view rather than lose it
       const ok=ahead&&x>8&&x<r.width-8&&y>top&&y<r.height-bot;
       t.b.style.display=ok?'':'none';if(ok)t.b.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;});}
-  function setTags(on){state.tags=on&&left().length>0;document.documentElement.classList.toggle('tags-on',state.tags);
+  // remember=false when the labels run out on their own: only a visitor's own Hide / Show is remembered (for this visit)
+  function setTags(on,remember=true){state.tags=on&&left().length>0;document.documentElement.classList.toggle('tags-on',state.tags);
     document.querySelectorAll('.tg[data-tg=tags]').forEach(x=>x.classList.toggle('on',state.tags));
-    try{localStorage.setItem('t1_tagsHidden',on?'':'1');}catch(e){}if(state.tags){place();kick(2);}}
+    if(remember)try{sessionStorage.setItem('t1_tagsHidden',on?'':'1');}catch(e){}if(state.tags){place();kick(2);}}
   // each label retires once its own area has been changed (remembered on this device)
   const M=document.getElementById('mat');
   const edited=e=>{const el=e.target.closest('[data-area]');if(!el||e.target.closest('#matReset'))return;
     if(e.type==='click'&&!e.target.closest('.sw,.chips button,.seg button'))return;
     const id=el.dataset.area;if(doneSet.has(id))return;doneSet.add(id);save();
     const t=list.find(x=>x.id===id);if(t)t.b.style.display='none';
-    if(!left().length)setTags(false);};
+    if(!left().length)setTags(false,false);};
   M.addEventListener('input',edited);M.addEventListener('click',edited);
   return {place,setTags};})();
-setTimeout(()=>{let hid=false;try{hid=localStorage.getItem('t1_tagsHidden')==='1';}catch(e){}TAGS.setTags(!hid);},0);   // after the render loop exists   // both side walls start as plain white drywall
+setTimeout(()=>{let hid=false;try{hid=sessionStorage.getItem('t1_tagsHidden')==='1';}catch(e){}TAGS.setTags(!hid,false);},0);   // after the render loop exists   // both side walls start as plain white drywall
 // restroom walls: the same white painted drywall as the side walls
 [REG.restroom[0],mat.rawConc,whiteWall,bumpWallMat].filter(Boolean).forEach(m=>{const f=RW.drywall;m.map=f.map;m.bumpMap=f.bump;m.bumpScale=f.bs;m.roughness=f.rough;m.color.set(f.color);
   if(m.emissive)m.emissiveIntensity=0;m.needsUpdate=true;});   // restroom, back wall and the A2 bump-out walls: white drywall
@@ -2973,7 +2982,7 @@ function applyLift(){if(!LIFT||typeof LIFTS==='undefined'||!LIFTS)return;
   VIEWS.lift=[[b.x+(LIFT.bay%2?-11:11),8.5,b.z+19],[b.x,3.4,b.z]];
   envDirty=true;renderer.shadowMap.needsUpdate=true;kick(4);}
 async function setLiftUnder(id){LIFT.under=id;LIFT.underGroup.clear();LIFT.underObj=null;renderLiftUI();
-  if(id){const r=await loadCar(id);if(LIFT.under!==id)return;
+  if(id){let r;try{r=await loadCar(id);}catch(e){if(LIFT.under===id){LIFT.under=null;renderLiftUI();}carFailed(id);return;}if(LIFT.under!==id)return;
     const c=r.obj.clone(true);LIFT.underGroup.add(c);LIFT.underObj=c;LIFT.underH=r.height;}
   applyLift();renderLiftUI();freeUnusedCars();}
 function renderLiftUI(){const list=document.getElementById('liftUnder');list.innerHTML='';
@@ -3059,7 +3068,8 @@ function syncMirrorLights(){for(const [g,par] of mirrorLights){let v=true,o=par;
   function draw(){list.innerHTML='';Object.entries(PLANS).forEach(([id,d])=>{const b=document.createElement('button');b.className='pl'+(id===PLAN_ID?' on':'');
     b.innerHTML=`<div class="im">${th[id]?`<img alt="" src="${th[id]}">`:''}</div><b>${d.name}</b><small>${d.size}</small>`;
     b.onclick=()=>{if(id===PLAN_ID){setPlanP(false);return;}
-      try{sessionStorage.setItem('plan',id);sessionStorage.setItem('planState',JSON.stringify({cars:bays.map(x=>x.car),cars4:state.cars4,mezz:state.mezz,art:state.art,artPick,furn:state.furn}));}catch(e){}
+      try{sessionStorage.setItem('plan',id);sessionStorage.setItem('planState',JSON.stringify({cars:bays.map(x=>x.car),cars4:state.cars4,mezz:state.mezz,art:state.art,artPick,furn:state.furn}));
+        if(window.T1)sessionStorage.setItem('t1PendingBuild',JSON.stringify({...window.T1.getBuild(),plan:id}));}catch(e){}   // + finishes, paint, lighting, lifts
       document.getElementById('status').style.display='block';document.getElementById('status').textContent='Building '+d.name+'…';
       location.hash='plan-'+id;location.reload();};
     list.appendChild(b);});}

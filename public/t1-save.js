@@ -103,7 +103,9 @@ html.t-open #t1acct,html.at-open #t1acct,html.g-open #t1acct,html.ps-open #t1acc
 .t1lbA{display:flex;gap:8px;align-items:center}.t1lbA .go,.t1lbA .ghost{width:auto;flex:1}
 #t1toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:80;padding:11px 16px;display:none;font-size:13px}
 #t1disc{display:block;margin-top:6px;font:400 9.5px/1.35 'Space Grotesk',sans-serif;color:var(--mute);max-width:260px}
-@media (max-width:760px){#t1acct{bottom:auto;top:calc(56px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));max-width:calc(100vw - 20px)}#t1acct button{padding:6px 9px;font-size:11px}#t1disc{display:none}
+/* phones: a small column on the right, under the parking (2 / 4 cars) bar — the left side belongs to "+ Add mezzanine" */
+@media (max-width:760px){#t1acct{bottom:auto;left:auto;top:calc(62px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right));flex-direction:column;align-items:flex-end;gap:5px;max-width:none}
+  #t1acct button{padding:6px 10px;font-size:11px}#t1disc{display:none}
   html.pnl-open #t1acct{visibility:hidden}}
 `;
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
@@ -165,8 +167,8 @@ const placeAcct = () => { const a = document.getElementById('t1acct'); if (!a) r
     const dock = [document.getElementById('planBtn'), document.getElementById('viewsDock')].find(vis);
     a.style.top = ''; a.style.left = dock ? Math.round(dock.getBoundingClientRect().right + 8) + 'px' : '';
   } else {
-    const b = document.getElementById('brand'); a.style.left = '';
-    a.style.top = vis(b) ? Math.round(b.getBoundingClientRect().bottom + 6) + 'px' : '';
+    const k = document.getElementById('park'); a.style.left = '';
+    a.style.top = vis(k) ? Math.round(k.getBoundingClientRect().bottom + 6) + 'px' : '';
   } };
 placeAcct(); addEventListener('resize', placeAcct); [500, 1500, 4000].forEach((t) => setTimeout(placeAcct, t));
 
